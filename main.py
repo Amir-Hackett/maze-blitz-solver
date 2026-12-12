@@ -17,7 +17,6 @@ def main():
     pos = nl + 1
     out = []
     find = data.find
-    K = 4
     for _ in range(t):
         nl = data.index(b'\n', pos)
         r, c = data[pos:nl].split()
@@ -28,95 +27,126 @@ def main():
         pos = en
         s = find(b'S', st, en)
         e = find(b'E', st, en)
+        # Bit k of op is string index L-1-k, so a cell's neighbours are
+        # bits k+-1 and k+-W; bits outside the grid are never set.
         op = int(tr[st:en], 2)
         # Open 2x2 blocks: none in corridor mazes (serpentine, spiral,
         # perfect, braided), where a per-cell BFS beats the bitset flood.
         q = op & (op >> 1)
         q &= q >> W
-        if q.bit_count() * 20 < op.bit_count():
-            if tb is None:
-                tb = tr.translate(bytes.maketrans(b'01', b'\x00\x01'))
-            pad = bytes(W)
-            g = bytearray(pad + tb[st:en] + pad)
-            s += W - st
-            e += W - st
-            g[s] = 0
-            fr = [s]
+        if q.bit_count() * 20 >= op.bit_count():
+            # Bidirectional bitset flood, one BFS layer per step, sides
+            # alternating. The grid is bipartite, so a side's next layer is
+            # neighbours(layer) & open & ~previous layer: no visited set.
+            # While the two searched sets are disjoint, a new S layer a+1
+            # can only touch E's current layer b, so they meet at a+1+b.
+            fs = 1 << (en - 1 - s)
+            fe = 1 << (en - 1 - e)
+            ps = pe = 0
             d = 0
-            ans = -1
-            while fr:
+            while True:
                 d += 1
-                nx = []
-                ap = nx.append
-                for p in fr:
-                    q = p - 1
-                    if g[q]:
-                        g[q] = 0
-                        ap(q)
-                    q = p + 1
-                    if g[q]:
-                        g[q] = 0
-                        ap(q)
-                    q = p - W
-                    if g[q]:
-                        g[q] = 0
-                        ap(q)
-                    q = p + W
-                    if g[q]:
-                        g[q] = 0
-                        ap(q)
-                if not g[e]:
-                    ans = d
+                u = fs | (fs << Wm)
+                x = ((u << 1) | (u >> W)) & op
+                n = x ^ (x & ps)
+                if not n:
+                    d = -1
                     break
-                fr = nx
+                if n & fe:
+                    break
+                ps = fs
+                fs = n
+                d += 1
+                u = fe | (fe << Wm)
+                x = ((u << 1) | (u >> W)) & op
+                n = x ^ (x & pe)
+                if not n:
+                    d = -1
+                    break
+                if n & fs:
+                    break
+                pe = fe
+                fe = n
+            out.append(d)
+            continue
+        if tb is None:
+            tb = tr.translate(bytes.maketrans(b'01', b'\x00\x01'))
+        pad = bytes(W)
+        g = bytearray(pad + tb[st:en] + pad)
+        s += W - st
+        e += W - st
+        g[s] = 0
+        # Cells with 3 or 4 open neighbours.
+        a = op << 1
+        b = op >> 1
+        x = op << W
+        y = op >> W
+        j = ((a & b & (x | y)) | (x & y & (a | b))) & op
+        if j.bit_count() * 50 < op.bit_count():
+            # Few junctions (serpentine, spiral): frontiers are a cell or
+            # two wide, so one growing queue with a distance list is
+            # cheaper than a list per layer.
+            dist = [0] * len(g)
+            fr = [s]
+            ap = fr.append
+            ans = -1
+            for p in fr:
+                nd = dist[p] + 1
+                q = p - 1
+                if g[q]:
+                    g[q] = 0
+                    dist[q] = nd
+                    ap(q)
+                q = p + 1
+                if g[q]:
+                    g[q] = 0
+                    dist[q] = nd
+                    ap(q)
+                q = p - W
+                if g[q]:
+                    g[q] = 0
+                    dist[q] = nd
+                    ap(q)
+                q = p + W
+                if g[q]:
+                    g[q] = 0
+                    dist[q] = nd
+                    ap(q)
+                if not g[e]:
+                    ans = dist[e]
+                    break
             out.append(ans)
             continue
-        # Bitset flood, one BFS layer per step. Bit k is string index
-        # L-1-k, so a cell's neighbours are bits k+-1 and k+-W. The grid is
-        # bipartite, so layer d+1 = neighbours(layer d) & open & ~layer d-1:
-        # no visited set is needed. The layers are kept shifted down to a
-        # row-aligned base a few rows below the frontier, so a step costs
-        # the frontier's span, not the whole grid.
-        sbit = en - 1 - s
-        ebit = en - 1 - e
-        b = sbit // W - K
-        if b < 0:
-            b = 0
-        base = b * W
-        opb = op >> base
-        f = 1 << (sbit - base)
-        prev = 0
-        ebr = 1 << (ebit - base) if ebit >= base else 0
+        # Layered BFS over the flat padded grid.
+        fr = [s]
         d = 0
-        while True:
+        ans = -1
+        while fr:
             d += 1
-            u = f | (f << Wm)
-            x = ((u << 1) | (u >> W)) & opb
-            n = x ^ (x & prev)
-            if not n:
-                d = -1
+            nx = []
+            ap = nx.append
+            for p in fr:
+                q = p - 1
+                if g[q]:
+                    g[q] = 0
+                    ap(q)
+                q = p + 1
+                if g[q]:
+                    g[q] = 0
+                    ap(q)
+                q = p - W
+                if g[q]:
+                    g[q] = 0
+                    ap(q)
+                q = p + W
+                if g[q]:
+                    g[q] = 0
+                    ap(q)
+            if not g[e]:
+                ans = d
                 break
-            if n & ebr:
-                break
-            prev = f
-            f = n
-            if not d & 3:
-                nb = b + ((f & -f).bit_length() - 1) // W - K
-                if nb < 0:
-                    nb = 0
-                if nb != b:
-                    sh = (nb - b) * W
-                    if sh > 0:
-                        f >>= sh
-                        prev >>= sh
-                    else:
-                        f <<= -sh
-                        prev <<= -sh
-                    b = nb
-                    base = b * W
-                    opb = op >> base
-                    ebr = 1 << (ebit - base) if ebit >= base else 0
-        out.append(d)
+            fr = nx
+        out.append(ans)
     with open(outd + '/' + name[:-3] + '.out', 'w') as f:
         f.write('\n'.join(map(str, out)) + '\n')
 
