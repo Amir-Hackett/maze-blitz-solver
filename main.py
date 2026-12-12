@@ -113,17 +113,25 @@ def main():
         # perfect, braided), where per-cell work beats the bitset flood.
         q = op & (op >> 1)
         q &= q >> W
-        if q.bit_count() * 20 >= op.bit_count():
+        oc = op.bit_count()
+        if q.bit_count() * 20 >= oc:
             # Bidirectional bitset flood, one BFS layer per step, sides
             # alternating. The grid is bipartite, so a side's next layer is
             # neighbours(layer) & open & ~previous layer: no visited set.
             # While the two searched sets are disjoint, a new S layer a+1
             # can only touch E's current layer b, so they meet at a+1+b.
+            # A step costs about 3 + L/800 cell visits of the BFS below, which
+            # visits at most oc cells: past twice that (long wide corridors),
+            # hand the maze to the per-cell code.
+            lim = oc * 1600 // (2400 + en - st)
             fs = 1 << (en - 1 - s)
             fe = 1 << (en - 1 - e)
             ps = pe = 0
             d = 0
             while True:
+                if d > lim:
+                    d = -2
+                    break
                 d += 1
                 u = fs | (fs << Wm)
                 x = ((u << 1) | (u >> W)) & op
@@ -146,8 +154,9 @@ def main():
                     break
                 pe = fe
                 fe = n
-            out.append(d)
-            continue
+            if d != -2:
+                out.append(d)
+                continue
         if tb is None:
             tb = tr.translate(bytes.maketrans(b'01', b'\x00\x01'))
         pad = bytes(W)
@@ -165,7 +174,7 @@ def main():
             continue
         g = bytearray(gb)
         g[s] = 0
-        if j.bit_count() * 50 < op.bit_count():
+        if j.bit_count() * 50 < oc:
             # Few junctions: frontiers are a cell or two wide, so one
             # growing queue with a distance list beats a list per layer.
             dist = [0] * len(g)
