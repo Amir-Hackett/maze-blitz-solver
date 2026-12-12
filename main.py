@@ -80,9 +80,12 @@ def walk(g, W, s, e):
 def main():
     ind = os.environ.get('MAKEFUN_INPUT_DIR') or '/input'
     outd = os.environ.get('MAKEFUN_OUTPUT_DIR') or '/output'
-    name = os.listdir(ind)[0]
+    names = os.listdir(ind)
+    name = next((n for n in names if n[-3:] == '.in'), names[0])
     with open(ind + '/' + name, 'rb') as f:
         data = f.read()
+    if data[-1:] != b'\n':
+        data += b'\n'
     # Each maze's rows sit in the file as a flat grid of width C+1: the LF
     # after a row is the wall between that row's last cell and the next
     # row's first. Open cells -> '1', walls and LFs -> '0'.
@@ -226,7 +229,9 @@ def main():
                 break
             fr = nx
         out.append(ans)
-    with open(outd + '/' + name[:-3] + '.out', 'w') as f:
+    if name[-3:] == '.in':
+        name = name[:-3]
+    with open(outd + '/' + name + '.out', 'w') as f:
         f.write('\n'.join(map(str, out)) + '\n')
 
 
