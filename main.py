@@ -1,6 +1,82 @@
 import os
 
 
+def walk(g, W, s, e):
+    # Junction-free maze: every component is a simple path or cycle. Follow
+    # it from S one straight run at a time: a horizontal run ends at the next
+    # 0 byte in g, a vertical one at the next 0 byte in T, the column-major
+    # copy of g (each column starts and ends with a pad-row 0). On a cycle
+    # the walk comes back to S, and E is the nearer way round.
+    H = len(g) // W
+    T = b''.join([g[c::W] for c in range(W)])
+    er, ec = divmod(e, W)
+    sr, sc = divmod(s, W)
+    for d0 in (1, -1, W, -W):
+        if not g[s + d0]:
+            continue
+        p = s
+        dr = d0
+        k = 0
+        ke = -1
+        while True:
+            if dr == 1:
+                z = g.find(0, p + 1) - 1
+                if ke < 0 and p < e <= z:
+                    ke = k + e - p
+                if p < s <= z:
+                    c = k + s - p
+                    return -1 if ke < 0 else min(ke, c - ke)
+                k += z - p
+            elif dr == -1:
+                z = g.rfind(0, 0, p) + 1
+                if ke < 0 and z <= e < p:
+                    ke = k + p - e
+                if z <= s < p:
+                    c = k + p - s
+                    return -1 if ke < 0 else min(ke, c - ke)
+                k += p - z
+            else:
+                r, c = divmod(p, W)
+                t = c * H + r
+                if dr == W:
+                    n = T.find(0, t + 1) - 1 - t
+                    if ke < 0 and c == ec and r < er <= r + n:
+                        ke = k + er - r
+                    if c == sc and r < sr <= r + n:
+                        c = k + sr - r
+                        return -1 if ke < 0 else min(ke, c - ke)
+                    z = p + n * W
+                else:
+                    n = t - T.rfind(0, 0, t) - 1
+                    if ke < 0 and c == ec and r - n <= er < r:
+                        ke = k + r - er
+                    if c == sc and r - n <= sr < r:
+                        c = k + r - sr
+                        return -1 if ke < 0 else min(ke, c - ke)
+                    z = p - n * W
+                k += n
+                p = z
+                if g[p - 1]:
+                    dr = -1
+                elif g[p + 1]:
+                    dr = 1
+                else:
+                    break
+                continue
+            p = z
+            if g[p - W]:
+                dr = -W
+            elif g[p + W]:
+                dr = W
+            else:
+                break
+        # dead end: S's component is a path, so this way is the only way to
+        # any E found on it
+        if ke >= 0:
+            return ke
+    return -1
+
+
 def main():
     ind = os.environ.get('MAKEFUN_INPUT_DIR') or '/input'
     outd = os.environ.get('MAKEFUN_OUTPUT_DIR') or '/output'
@@ -31,7 +107,7 @@ def main():
         # bits k+-1 and k+-W; bits outside the grid are never set.
         op = int(tr[st:en], 2)
         # Open 2x2 blocks: none in corridor mazes (serpentine, spiral,
-        # perfect, braided), where a per-cell BFS beats the bitset flood.
+        # perfect, braided), where per-cell work beats the bitset flood.
         q = op & (op >> 1)
         q &= q >> W
         if q.bit_count() * 20 >= op.bit_count():
@@ -72,20 +148,23 @@ def main():
         if tb is None:
             tb = tr.translate(bytes.maketrans(b'01', b'\x00\x01'))
         pad = bytes(W)
-        g = bytearray(pad + tb[st:en] + pad)
+        gb = pad + tb[st:en] + pad
         s += W - st
         e += W - st
-        g[s] = 0
         # Cells with 3 or 4 open neighbours.
         a = op << 1
         b = op >> 1
         x = op << W
         y = op >> W
         j = ((a & b & (x | y)) | (x & y & (a | b))) & op
+        if not j:
+            out.append(walk(gb, W, s, e))
+            continue
+        g = bytearray(gb)
+        g[s] = 0
         if j.bit_count() * 50 < op.bit_count():
-            # Few junctions (serpentine, spiral): frontiers are a cell or
-            # two wide, so one growing queue with a distance list is
-            # cheaper than a list per layer.
+            # Few junctions: frontiers are a cell or two wide, so one
+            # growing queue with a distance list beats a list per layer.
             dist = [0] * len(g)
             fr = [s]
             ap = fr.append
